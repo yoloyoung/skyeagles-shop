@@ -1,0 +1,6 @@
+CREATE FUNCTION public.assign_store_admin() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN IF NEW.email='vova.steee15@gmail.com' AND NEW.email_confirmed_at IS NOT NULL THEN INSERT INTO public.user_roles(user_id,role) VALUES(NEW.id,'admin') ON CONFLICT DO NOTHING; END IF; RETURN NEW; END $$;
+CREATE TRIGGER store_admin_verified AFTER INSERT OR UPDATE OF email_confirmed_at ON auth.users FOR EACH ROW EXECUTE FUNCTION public.assign_store_admin();
+INSERT INTO public.user_roles(user_id,role) SELECT id,'admin'::public.app_role FROM auth.users WHERE email='vova.steee15@gmail.com' AND email_confirmed_at IS NOT NULL ON CONFLICT DO NOTHING;
+CREATE POLICY admin_photo_read ON storage.objects FOR SELECT TO authenticated USING(bucket_id='product-photos' AND public.has_role(auth.uid(),'admin'));
+CREATE POLICY admin_photo_insert ON storage.objects FOR INSERT TO authenticated WITH CHECK(bucket_id='product-photos' AND public.has_role(auth.uid(),'admin'));
+CREATE POLICY admin_photo_delete ON storage.objects FOR DELETE TO authenticated USING(bucket_id='product-photos' AND public.has_role(auth.uid(),'admin'));

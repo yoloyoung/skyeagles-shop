@@ -1,0 +1,3 @@
+ALTER TABLE public.products ADD COLUMN is_sample boolean NOT NULL DEFAULT false;
+INSERT INTO public.products(id,title,description,price,type,category,sizes,images,is_sample) VALUES
+('22222222-2222-4222-8222-222222222222','Пуховик з капюшоном','Зразок колекції. Ілюстративне фото та ціна; товар поки недоступний до замовлення.',3290,'stock','Пуховик',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/dummy/puffer.webp'],true);
