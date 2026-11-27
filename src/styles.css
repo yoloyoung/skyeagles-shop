@@ -378,146 +378,42 @@
 
 /* Десктопні модалки */
 .product-modal {
-  max-width: 930px;
-  width: 92vw;
+  max-width: 980px;
+  width: 94vw;
   max-height: 92dvh;
   overflow-y: auto;
-  padding: 30px;
+  padding: 28px;
+  border-radius: 22px;
   box-shadow: var(--shadow-modal);
 }
 
 .detail-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
-}
-
-.detail-main-photo {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  background: var(--muted);
-  border-radius: 12px;
-}
-
-.thumb-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.thumb-row::-webkit-scrollbar {
-  display: none;
-}
-
-.thumb-row button {
-  padding: 0;
-  width: 60px;
-  height: 60px;
-  flex-shrink: 0;
-  overflow: hidden;
-  border-radius: 8px;
-}
-
-.thumb-row img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 28px;
+  align-items: start;
 }
 
 .detail-copy {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding-top: 8px;
-}
-
-.description {
-  color: var(--muted-foreground);
-  font-size: 13px;
-  line-height: 1.75;
-  white-space: pre-line;
+  gap: 16px;
 }
 
 .detail-actions {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  margin-top: auto;
-}
-
-.detail-actions button {
-  height: 46px;
-}
-
-.form-label {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.cart-drawer {
-  width: 100%;
-  max-width: 470px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.cart-lines {
-  flex: 1;
-  overflow-y: auto;
-}
-
-.cart-line {
-  display: flex;
-  gap: 14px;
-  border-bottom: 1px solid var(--border);
-  padding: 16px 0;
-}
-
-.cart-line img {
-  width: 74px;
-  height: 86px;
-  object-fit: cover;
-  border-radius: 8px;
-  background: var(--muted);
-  flex-shrink: 0;
-}
-
-.cart-line-copy {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-}
-
-.cart-line-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.cart-line-controls button {
-  height: 28px;
-  width: 28px;
-}
-
-.cart-total {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 16px;
-  font-size: 18px;
-  font-weight: 700;
+  margin-top: 4px;
 }
 
 .checkout-modal {
-  max-width: 680px;
-  width: 92vw;
+  max-width: 640px;
+  width: 94vw;
   max-height: 92dvh;
   overflow-y: auto;
-  padding: 28px;
+  padding: 24px 28px;
+  border-radius: 22px;
 }
 
 .checkout-block {
@@ -870,6 +766,7 @@ body:has(.admin-dark) {
 }
 
 /* ============ Мобільна адаптація (<= 768px) ============ */
+/* ============ Мобільна адаптація (<= 768px) ============ */
 @media (max-width: 768px) {
   .store-shell {
     padding: 0 14px;
@@ -1019,11 +916,11 @@ body:has(.admin-dark) {
 
   /* Чиста, зручна модалка товару на телефоні */
   .product-modal {
-    width: calc(100vw - 20px) !important;
+    width: calc(100vw - 16px) !important;
     max-width: 480px !important;
-    max-height: 88dvh !important;
+    max-height: 90dvh !important;
     margin: auto !important;
-    padding: 16px !important;
+    padding: 14px !important;
     border-radius: 20px !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
@@ -1034,19 +931,9 @@ body:has(.admin-dark) {
     gap: 14px;
   }
 
-  .detail-main-photo {
-    aspect-ratio: 4 / 3.4;
-    border-radius: 14px;
-  }
-
   .thumb-row {
     margin-top: 8px;
     gap: 6px;
-  }
-
-  .thumb-row button {
-    width: 50px;
-    height: 50px;
   }
 
   .detail-copy {
@@ -1056,20 +943,20 @@ body:has(.admin-dark) {
 
   .detail-actions {
     position: sticky;
-    bottom: -16px;
+    bottom: -14px;
     background: var(--background);
-    padding: 12px 0 6px;
+    padding: 10px 0 6px;
     border-top: 1px solid var(--border);
-    z-index: 10;
+    z-index: 20;
   }
 
   /* Чиста форма замовлення і оплати на телефоні */
   .checkout-modal {
-    width: calc(100vw - 20px) !important;
+    width: calc(100vw - 16px) !important;
     max-width: 480px !important;
-    max-height: 88dvh !important;
+    max-height: 90dvh !important;
     margin: auto !important;
-    padding: 20px 16px !important;
+    padding: 16px 14px !important;
     border-radius: 20px !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
@@ -1084,12 +971,21 @@ body:has(.admin-dark) {
   .field textarea,
   .field select {
     font-size: 16px;
-    padding: 12px;
+    padding: 10px 12px;
   }
 
   .cart-drawer {
     width: 100vw !important;
     max-width: 100vw !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

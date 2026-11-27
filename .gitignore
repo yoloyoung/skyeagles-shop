@@ -24,6 +24,11 @@ dist-ssr
 .env.*
 
 # Local Python scripts
+other_content.json
+posts.json
+posts_1.json
+sorted_posts/
+manual_review/
 *.py
 .venv/
 __pycache__/
