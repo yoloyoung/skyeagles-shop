@@ -1,0 +1,45 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies & Build
+node_modules
+data/telegram.json
+dist
+dist-ssr
+.output
+.vinxi
+.tanstack/**
+.nitro
+.vercel
+*.local
+
+# Env & Secrets
+.env
+.env.*
+
+# Local Python scripts
+*.py
+.venv/
+__pycache__/
+
+# Wrangler / Cloudflare
+.wrangler/
+.dev.vars
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+pixel-perfect-replica/

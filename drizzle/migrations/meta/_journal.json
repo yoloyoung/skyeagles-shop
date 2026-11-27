@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795625219038,
+      "tag": "0000_store_catalog_orders_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795625403934,
+      "tag": "0001_admin_identity_and_photo_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795625492603,
+      "tag": "0002_add_nike_vintage_product",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795625506383,
+      "tag": "0003_sample_collection",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795625530378,
+      "tag": "0004_complete_sample_collection_photos",
+      "breakpoints": true
+    }
+  ]
+}

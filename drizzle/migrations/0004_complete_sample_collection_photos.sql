@@ -1,0 +1,10 @@
+UPDATE public.products SET images=ARRAY['/__l5e/assets-v1/7b6c999a-3a80-4ac0-af93-22e0b38d267b/puffer.webp'] WHERE id='22222222-2222-4222-8222-222222222222';
+INSERT INTO public.products(title,description,price,type,category,sizes,images,is_sample) VALUES
+('Зіп-худі щільний трикотаж','Зразок колекції. Ілюстративне фото та ціна.',1890,'stock','Худі / Зіп-худі',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/0a1d5f70-07bf-4e22-bb01-8d85c9123f22/hoodie.webp'],true),
+('Джинси вільного крою','Зразок колекції. Ілюстративне фото та ціна.',2190,'stock','Джинси',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/c6b1385c-78d1-4d74-b311-c70650a2ff0a/jeans.webp'],true),
+('Куртка-бомбер оливкова','Зразок колекції. Ілюстративне фото та ціна.',2790,'stock','Куртка',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/29dcf190-aa31-468b-bb49-730b873be894/bomber.webp'],true),
+('Кросівки сіро-чорні','Зразок колекції. Ілюстративне фото та ціна.',2490,'stock','Кросівки',ARRAY['40','41','42','43','44','45'],ARRAY['/__l5e/assets-v1/2633e9f0-1e9c-407f-b8f9-dacf92abb004/sneakers.webp'],true),
+('Шапка з відворотом','Зразок колекції. Ілюстративне фото та ціна.',590,'stock','Шапка',ARRAY['Універсальний'],ARRAY['/__l5e/assets-v1/e8a385c3-6150-4237-b377-c7f0ba41d48f/beanie.webp'],true),
+('Пуховик з капюшоном','Зразок колекції. Ілюстративне фото та ціна.',2990,'preorder','Пуховик',ARRAY['S','M','L','XL','XXL'],ARRAY['/__l5e/assets-v1/7b6c999a-3a80-4ac0-af93-22e0b38d267b/puffer.webp'],true),
+('Зіп-худі щільний трикотаж','Зразок колекції. Ілюстративне фото та ціна.',1590,'preorder','Худі / Зіп-худі',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/0a1d5f70-07bf-4e22-bb01-8d85c9123f22/hoodie.webp'],true),
+('Джинси вільного крою','Зразок колекції. Ілюстративне фото та ціна.',1890,'preorder','Джинси',ARRAY['S','M','L','XL'],ARRAY['/__l5e/assets-v1/c6b1385c-78d1-4d74-b311-c70650a2ff0a/jeans.webp'],true);
