@@ -48,3 +48,4 @@ __pycache__/
 *.sln
 *.sw?
 pixel-perfect-replica/
+backup_descriptions_*.json
