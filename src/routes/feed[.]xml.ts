@@ -1,4 +1,4 @@
-import { createServerFileRoute } from '@tanstack/react-start/server';
+import { createFileRoute } from '@tanstack/react-router';
 import { listProducts } from '@/lib/store.functions';
 import { getPromoPricing } from '@/lib/store';
 
@@ -30,6 +30,18 @@ function sanitizeForGoogleMerchant(text: string): string {
   return clean.replace(/\s+/g, ' ').trim();
 }
 
+function toPermanentImageUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  const signPrefix = '/storage/v1/object/sign/product-photos/';
+  const idx = rawUrl.indexOf(signPrefix);
+  if (idx !== -1) {
+    const base = rawUrl.slice(0, idx);
+    const pathPart = rawUrl.slice(idx + signPrefix.length).split('?')[0];
+    return `${base}/storage/v1/object/public/product-photos/${pathPart}`;
+  }
+  return rawUrl;
+}
+
 function escapeXml(unsafe: string): string {
   return unsafe
     .replace(/&/g, '&amp;')
@@ -39,37 +51,43 @@ function escapeXml(unsafe: string): string {
     .replace(/'/g, '&apos;');
 }
 
-export const ServerRoute = createServerFileRoute('/feed.xml').methods({
-  GET: async ({ request }) => {
-    const url = new URL(request.url);
-    const origin = url.origin;
+export const Route = createFileRoute('/feed.xml')({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const url = new URL(request.url);
+        const origin = url.origin;
 
-    const allProducts = await listProducts();
-    const stockProducts = allProducts.filter(
-      p => p.active && !p.is_sample && p.type === 'stock' && (p.images?.length ?? 0) > 0,
-    );
+        const allProducts = await listProducts();
+        const stockProducts = allProducts.filter(
+          p => p.active && !p.is_sample && p.type === 'stock' && (p.images?.length ?? 0) > 0,
+        );
 
-    const itemsXml = stockProducts
-      .map(product => {
-        const safeTitle = sanitizeForGoogleMerchant(product.title) || 'Чоловічий одяг Skyeagles';
-        const safeDescription =
-          sanitizeForGoogleMerchant(product.description) ||
-          `${safeTitle}. Доставка Новою Поштою по Україні 1–2 дні.`;
+        const itemsXml = stockProducts
+          .map(product => {
+            const safeTitle =
+              sanitizeForGoogleMerchant(product.title) || 'Чоловічий одяг Skyeagles';
+            const safeDescription =
+              sanitizeForGoogleMerchant(product.description) ||
+              `${safeTitle}. Доставка Новою Поштою по Україні 1–2 дні.`;
 
-        const pricing = getPromoPricing(product.price);
-        const productUrl = `${origin}/product/${product.id}`;
-        const mainImage = product.images[0] ?? '';
-        const additionalImages = product.images.slice(1, 10);
+            const pricing = getPromoPricing(product.price);
+            const productUrl = `${origin}/product/${product.id}`;
+            const mainImage = toPermanentImageUrl(product.images[0] ?? '');
+            const additionalImages = product.images
+              .slice(1, 10)
+              .map(toPermanentImageUrl)
+              .filter(Boolean);
 
-        const priceXml = pricing.isPromo
-          ? `<g:price>${pricing.oldPrice}.00 UAH</g:price>\n      <g:sale_price>${pricing.finalPrice}.00 UAH</g:sale_price>`
-          : `<g:price>${product.price}.00 UAH</g:price>`;
+            const priceXml = pricing.isPromo
+              ? `<g:price>${pricing.oldPrice}.00 UAH</g:price>\n      <g:sale_price>${pricing.finalPrice}.00 UAH</g:sale_price>`
+              : `<g:price>${product.price}.00 UAH</g:price>`;
 
-        const extraImagesXml = additionalImages
-          .map(img => `<g:additional_image_link>${escapeXml(img)}</g:additional_image_link>`)
-          .join('\n      ');
+            const extraImagesXml = additionalImages
+              .map(img => `<g:additional_image_link>${escapeXml(img)}</g:additional_image_link>`)
+              .join('\n      ');
 
-        return `    <item>
+            return `    <item>
       <g:id>${escapeXml(product.id)}</g:id>
       <g:title>${escapeXml(safeTitle.slice(0, 150))}</g:title>
       <g:description>${escapeXml(safeDescription.slice(0, 5000))}</g:description>
@@ -88,10 +106,10 @@ export const ServerRoute = createServerFileRoute('/feed.xml').methods({
         <g:price>90.00 UAH</g:price>
       </g:shipping>
     </item>`;
-      })
-      .join('\n');
+          })
+          .join('\n');
 
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss xmlns:g="http://base.google.com/ns/1.0" version="2.0">
   <channel>
     <title>Skyeagles Shop — Каталог товарів у наявності</title>
@@ -101,12 +119,14 @@ ${itemsXml}
   </channel>
 </rss>`;
 
-    return new Response(xml, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=300',
+        return new Response(xml, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
       },
-    });
+    },
   },
 });
