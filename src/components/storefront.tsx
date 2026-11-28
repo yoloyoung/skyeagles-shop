@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
+  ExternalLink,
   Flame,
   Instagram,
   Package,
@@ -93,42 +94,12 @@ export const productsQuery = queryOptions({
 
 function RevealCard({
   children,
-  delay = 0,
-  immediate = false,
 }: {
   children: React.ReactNode;
   delay?: number;
   immediate?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(immediate);
-
-  useEffect(() => {
-    if (immediate) return;
-    const el = ref.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries[0]?.isIntersecting) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.05, rootMargin: '600px 0px 600px 0px' },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [immediate]);
-
-  return (
-    <div
-      ref={ref}
-      style={{ animationDelay: `${delay}ms` }}
-      className={`product-card-reveal ${visible ? 'is-visible' : ''}`}
-    >
-      {children}
-    </div>
-  );
+  return <div className="product-card-reveal is-visible">{children}</div>;
 }
 
 export function Storefront() {
@@ -181,7 +152,6 @@ export function Storefront() {
   const searchTokens = normalizedSearch ? normalizedSearch.split(/\s+/).filter(Boolean) : [];
 
   const visible = byType.filter(p => {
-    // Якщо введено пошуковий запит — шукаємо по всій обраній вкладці (stock або preorder)
     if (searchTokens.length > 0) {
       const haystack = `${cleanProductTitle(p.title)} ${p.category} ${p.description}`.toLowerCase();
       return searchTokens.every(token => haystack.includes(token));
@@ -614,7 +584,11 @@ export function Storefront() {
               Твій стиль. Твої правила.
             </span>
           </div>
-          <div className="footer-links font-semibold">
+          <div className="footer-links font-semibold flex flex-wrap gap-x-5 gap-y-2">
+            <Link to="/delivery">Оплата і доставка</Link>
+            <Link to="/returns">Обмін та повернення</Link>
+            <Link to="/contacts">Контакти</Link>
+            <Link to="/privacy">Оферта та конфіденційність</Link>
             <a href="https://t.me/EaglesSalesUA" target="_blank" rel="noreferrer">
               @EaglesSalesUA <ArrowUpRight size={12} className="inline" />
             </a>
@@ -753,6 +727,14 @@ export function Storefront() {
                     <DialogTitle className="text-xl sm:text-2xl font-black uppercase text-zinc-950 mt-1.5 leading-tight">
                       {cleanProductTitle(selected.title)}
                     </DialogTitle>
+                    <Link
+                      to="/product/$id"
+                      params={{ id: selected.id }}
+                      onClick={() => setSelected(null)}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-zinc-500 hover:text-zinc-950 mt-1.5 transition"
+                    >
+                      Відкрити окрему сторінку товару <ExternalLink size={12} />
+                    </Link>
                   </div>
 
                   {/* Виправлений блок ціни та Black Friday без переносів і налізлих плашок */}
@@ -1071,6 +1053,13 @@ function Checkout({
                     },
                   });
                   setOrderId(result.id);
+                  if (typeof window !== 'undefined' && typeof (window as any).gtag === 'function') {
+                    (window as any).gtag('event', 'purchase', {
+                      transaction_id: result.id,
+                      value: totals.total,
+                      currency: 'UAH',
+                    });
+                  }
                   onSuccess();
                 } catch (err) {
                   setError(
