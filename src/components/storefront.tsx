@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { trackGoogleAdsPurchase } from '@/lib/gtag';
 import { Link } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
@@ -1053,13 +1054,7 @@ function Checkout({
                     },
                   });
                   setOrderId(result.id);
-                  if (typeof window !== 'undefined' && typeof (window as any).gtag === 'function') {
-                    (window as any).gtag('event', 'purchase', {
-                      transaction_id: result.id,
-                      value: totals.total,
-                      currency: 'UAH',
-                    });
-                  }
+                  trackGoogleAdsPurchase(totals.total, result.id);
                   onSuccess();
                 } catch (err) {
                   setError(
