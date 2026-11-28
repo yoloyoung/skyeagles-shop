@@ -475,7 +475,7 @@ function Admin() {
                 </>
               )}
 
-              {tab === 'orders' && (
+{tab === 'orders' && (
                 <>
                   <h2 className="font-semibold text-white mb-4">Замовлення</h2>
                   {adminQuery.data.orders.length ? (
@@ -484,13 +484,44 @@ function Admin() {
                         className="admin-order bg-[#121215] border-zinc-800 text-zinc-200"
                         key={order.id}
                       >
-                        <div className="flex justify-between">
+                        <div className="flex justify-between items-center gap-3">
                           <strong className="text-white">
                             №{order.id.slice(0, 8)} · {money(order.total)}
                           </strong>
-                          <span className="text-zinc-400">
-                            {new Date(order.created_at).toLocaleDateString('uk-UA')}
-                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-zinc-400">
+                              {new Date(order.created_at).toLocaleDateString('uk-UA')}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              title="Видалити замовлення"
+                              disabled={busy}
+                              className="h-8 w-8 bg-zinc-900 border-zinc-700 text-red-400 hover:bg-red-950/60 hover:border-red-700 hover:text-red-300"
+                              onClick={async () => {
+                                if (busy) return;
+                                setBusy(true);
+                                setError('');
+                                setNotice('');
+                                try {
+                                  const { error: delError } = await supabase
+                                    .from('orders')
+                                    .delete()
+                                    .eq('id', order.id);
+                                  if (delError) throw delError;
+                                  setNotice(`Замовлення №${order.id.slice(0, 8)} видалено`);
+                                  refresh();
+                                } catch (err: any) {
+                                  setError(err?.message || 'Не вдалося видалити замовлення');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              <Trash2 size={15} />
+                            </Button>
+                          </div>
                         </div>
                         <p className="text-zinc-300">
                           Передоплата: {money(order.advance)} · Знижка: {money(order.discount)}
