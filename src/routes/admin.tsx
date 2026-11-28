@@ -17,13 +17,18 @@ import {
   Plus,
   Save,
   Search,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
-import { getAdminData, saveTelegramSettings } from '@/lib/store.functions';
+import {
+  generateProductDescription,
+  getAdminData,
+  saveTelegramSettings,
+} from '@/lib/store.functions';
 import { categories, money, type Product } from '@/lib/store';
 
 export const Route = createFileRoute('/admin')({
@@ -45,6 +50,22 @@ export const Route = createFileRoute('/admin')({
 });
 
 const PAGE_SIZE = 40;
+
+function fileToBase64(file: File): Promise<{ base64: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const commaIdx = result.indexOf(',');
+      resolve({
+        base64: commaIdx !== -1 ? result.slice(commaIdx + 1) : result,
+        mimeType: file.type || 'image/jpeg',
+      });
+    };
+    reader.onerror = () => reject(new Error('Не вдалося прочитати фото'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function Admin() {
   const [session, setSession] = useState<Session | null>(null);
@@ -599,6 +620,9 @@ function QuickProductRow({
   const [description, setDescription] = useState(product.description);
   const [active, setActive] = useState(product.active);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [aiBusy, setAiBusy] = useState(false);
+
+  const runGenerateDesc = useServerFn(generateProductDescription);
 
   useEffect(() => {
     setTitle(product.title);
@@ -667,6 +691,27 @@ function QuickProductRow({
       setSaveState('saved');
       onRefresh();
       setTimeout(() => setSaveState('idle'), 1600);
+    }
+  };
+
+  const handleGenerateRowDesc = async () => {
+    if (aiBusy || !title.trim()) return;
+    setAiBusy(true);
+    try {
+      const res = await runGenerateDesc({
+        data: {
+          title: title.trim(),
+          category,
+          oldDescription: description,
+          imageUrl: product.images?.[0] || '',
+        },
+      });
+      setDescription(res.description);
+      await commitChanges({ description: res.description });
+    } catch (e) {
+      onError(e instanceof Error ? e.message : `Не вдалося згенерувати опис для «${title}»`);
+    } finally {
+      setAiBusy(false);
     }
   };
 
@@ -789,15 +834,27 @@ function QuickProductRow({
             />
           </div>
 
-          {/* Рядок 3: Опис */}
-          <textarea
-            rows={2}
-            value={description}
-            onChange={e => setDescription(e.target.value)}
-            onBlur={() => void commitChanges()}
-            placeholder="Опис товару та заміри..."
-            className="w-full px-3 py-1.5 rounded-lg border border-zinc-800 bg-[#18181B]/70 focus:bg-[#18181B] text-xs sm:text-sm text-zinc-300 leading-snug placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 resize-y"
-          />
+          {/* Рядок 3: Опис + AI генерація */}
+          <div className="relative">
+            <textarea
+              rows={2}
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              onBlur={() => void commitChanges()}
+              placeholder="Опис товару та заміри..."
+              className="w-full pl-3 pr-24 py-1.5 rounded-lg border border-zinc-800 bg-[#18181B]/70 focus:bg-[#18181B] text-xs sm:text-sm text-zinc-300 leading-snug placeholder:text-zinc-600 focus:outline-none focus:border-zinc-500 resize-y"
+            />
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void handleGenerateRowDesc()}
+              title="Згенерувати опис по назві та фото в 1 клік"
+              className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-violet-600/90 hover:bg-violet-500 disabled:opacity-50 text-white transition"
+            >
+              {aiBusy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+              {aiBusy ? 'Генерую...' : 'AI Опис'}
+            </button>
+          </div>
         </div>
 
         {/* Кнопки дій */}
@@ -910,7 +967,10 @@ function ProductEditor({
   const [form, setForm] = useState(initial);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const runGenerateDesc = useServerFn(generateProductDescription);
 
   useEffect(() => {
     if (product) {
@@ -937,6 +997,41 @@ function ProductEditor({
   const sizes = ['Кросівки', 'Ботинки', 'Тапки'].includes(form.category)
     ? ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46']
     : ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Універсальний'];
+
+  const handleGenerateModalDesc = async () => {
+    if (aiBusy) return;
+    if (!form.title.trim()) {
+      setError('Спочатку введіть назву товару');
+      return;
+    }
+    setAiBusy(true);
+    setError('');
+    try {
+      let imageBase64: string | undefined;
+      let imageMimeType: string | undefined;
+      if (files.length > 0) {
+        const encoded = await fileToBase64(files[0]);
+        imageBase64 = encoded.base64;
+        imageMimeType = encoded.mimeType;
+      }
+
+      const res = await runGenerateDesc({
+        data: {
+          title: form.title.trim(),
+          category: form.category,
+          oldDescription: form.description,
+          imageUrl: form.images[0] || '',
+          imageBase64,
+          imageMimeType,
+        },
+      });
+      setForm(prev => ({ ...prev, description: res.description }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не вдалося згенерувати опис');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   return (
     <Dialog
@@ -983,12 +1078,12 @@ function ProductEditor({
                 if (error) throw error;
                 images.push('storage:' + path);
               }
-              const record: any = {
+              const record: Record<string, unknown> = {
                 ...form,
                 images,
                 ...(product === 'new' ? { sort_order: Math.floor(Date.now() / 1000) } : {}),
               };
-              
+
               const { error } =
                 product === 'new'
                   ? await supabase.from('products').insert(record)
@@ -1011,16 +1106,27 @@ function ProductEditor({
               onChange={e => setForm(prev => ({ ...prev, title: e.target.value }))}
             />
           </label>
-          <label className="field text-zinc-300">
-            Опис товару та заміри
+          <div className="field text-zinc-300">
+            <div className="flex items-center justify-between mb-1">
+              <span>Опис товару та заміри</span>
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => void handleGenerateModalDesc()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white transition"
+              >
+                {aiBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                {aiBusy ? 'Генерую опис…' : 'Згенерувати AI опис'}
+              </button>
+            </div>
             <textarea
-              rows={4}
+              rows={5}
               required
               className="bg-[#18181B] border-zinc-700 text-white"
               value={form.description}
               onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))}
             />
-          </label>
+          </div>
           <div className="form-grid">
             <label className="field text-zinc-300">
               Ціна, грн

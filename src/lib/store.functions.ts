@@ -292,3 +292,113 @@ export const saveTelegramSettings = createServerFn({ method: 'POST' })
 
     return { ok: true, tokenConfigured: await telegramTokenConfigured() };
   });
+
+  export const generateProductDescription = createServerFn({ method: 'POST' })
+  .inputValidator(
+    (data: {
+      title: string;
+      category: string;
+      oldDescription?: string;
+      imageUrl?: string;
+      imageBase64?: string;
+      imageMimeType?: string;
+    }) => data,
+  )
+  .handler(async ({ data }) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('GEMINI_API_KEY не налаштовано на сервері');
+    }
+
+    const systemPrompt = `Ти — контент-менеджер магазину одягу Skyeagles Shop.
+Оформи опис товару в лаконічний технічний список українською мовою.
+
+Суворі правила:
+1. Починай із рядка:
+Характеристики:
+2. Далі 5–7 коротких пунктів у стовпчик через дефіс "- " (по 2–4 слова в пункті).
+3. ЗБЕРЕЖИ реальні дані зі старого опису (матеріал, сезон, утеплювач, підошва, виробник, заміри), якщо вони там є.
+4. По фото додай конкретні деталі: крій/посадка (наприклад: - Рукава на манжетах, - Вільний крій), бірки (- Всі бірки присутні), фурнітуру/вишивку (- Фірмова вишивка, - Фірмова фурнітура) та колір (- Колір: ...).
+5. КАТЕГОРИЧНО ЗАБОРОНЕНО: писати про доставку, дірект, Telegram, Instagram, ціну, розміри, використовувати емодзі або рекламні епітети.
+
+Еталон відповіді:
+Характеристики:
+- Матеріал: в'язаний трикотаж
+- Сезон: Весна/Осінь
+- Рукава на манжетах
+- Всі бірки присутні
+- Особливості: фірмова вишивка
+- Фурнітура: фірмена
+- Колір: Чорний / Білий`;
+
+    const parts: Array<Record<string, unknown>> = [];
+
+    if (data.imageBase64 && data.imageMimeType) {
+      parts.push({
+        inlineData: {
+          mimeType: data.imageMimeType,
+          data: data.imageBase64,
+        },
+      });
+    } else if (data.imageUrl) {
+      try {
+        let resolvedUrl = data.imageUrl;
+        const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+        if (resolvedUrl.startsWith('storage:') && supabaseUrl) {
+          resolvedUrl = `${supabaseUrl}/storage/v1/object/public/product-photos/${resolvedUrl.slice(8)}`;
+        }
+        const imgResp = await fetch(resolvedUrl);
+        if (imgResp.ok) {
+          const buf = Buffer.from(await imgResp.arrayBuffer());
+          const mimeType = imgResp.headers.get('content-type') || 'image/jpeg';
+          parts.push({
+            inlineData: {
+              mimeType,
+              data: buf.toString('base64'),
+            },
+          });
+        }
+      } catch {
+        // Якщо фото недоступне, генеруємо за назвою та категорією
+      }
+    }
+
+    parts.push({
+      text: `Назва товару: ${data.title}
+Категорія: ${data.category}
+Старий опис: ${data.oldDescription?.trim() || 'відсутній'}
+
+Сформуй оновлений лаконічний опис товару згідно з інструкцією.`,
+    });
+
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 200,
+          },
+        }),
+      },
+    );
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Gemini API помилка (${resp.status}): ${errText.slice(0, 140)}`);
+    }
+
+    const json = (await resp.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    if (!text) {
+      throw new Error('AI повернув порожній опис');
+    }
+
+    return { description: text };
+  });
