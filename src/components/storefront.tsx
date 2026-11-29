@@ -1,59 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { trackGoogleAdsPurchase } from '@/lib/gtag';
 import { Link } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { useServerFn } from '@tanstack/react-start';
 import {
   ArrowDown,
   ArrowRight,
   ArrowUpRight,
-  Check,
   CheckCheck,
   ExternalLink,
-  Flame,
   Instagram,
+  Minus,
   Package,
   Plus,
-  Minus,
-  Ruler,
   Search,
   Send,
   ShieldCheck,
   ShoppingBag,
+  Tag,
   Truck,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { CheckoutDialog } from '@/components/checkout-form';
 import { supabase } from '@/integrations/supabase/client';
-import { listProducts, submitOrder } from '@/lib/store.functions';
+import { listProducts } from '@/lib/store.functions';
 import {
-  BLACK_FRIDAY_PROMO,
-  calculateOrder,
   categoryGroups,
   getPromoPricing,
   groupNames,
   money,
-  paymentLabels,
+  PRICE_ANCHOR_PROMO,
   type CartItem,
-  type Payments,
   type Product,
 } from '@/lib/store';
 
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=900&q=80';
-
-function generateUUID(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
 
 function getProductImages(images?: string[] | null): string[] {
   const valid = (images ?? []).filter(img => Boolean(img && img.trim()));
@@ -204,10 +187,10 @@ export function Storefront() {
   return (
     <div className="animate-page-enter">
       <div className="announcement">
-        <Flame size={15} className="text-red-500 shrink-0" />
-        {BLACK_FRIDAY_PROMO.enabled ? (
+        <Tag size={15} className="text-red-500 shrink-0" />
+        {PRICE_ANCHOR_PROMO.enabled ? (
           <span>
-            BLACK FRIDAY: знижка <strong>−{BLACK_FRIDAY_PROMO.discount} грн</strong> на весь асортимент 3 дні!
+            Спеціальні ціни зі знижкою <strong>−{PRICE_ANCHOR_PROMO.discount} грн</strong> на весь каталог
           </span>
         ) : (
           <span>Відправка Новою Поштою по всій Україні</span>
@@ -271,9 +254,7 @@ export function Storefront() {
           <div className="collection-head animate-hero-enter">
             <div>
               <div className="eyebrow text-xs font-extrabold tracking-widest text-zinc-500">
-                {BLACK_FRIDAY_PROMO.enabled
-                  ? `BLACK FRIDAY DROP · −${BLACK_FRIDAY_PROMO.discount} ГРН НА ВСЕ`
-                  : 'STREETWEAR · АРХІВ ТА НОВІ ДРОПИ'}
+                STREETWEAR · АРХІВ ТА НОВІ ДРОПИ
               </div>
               <h1 className="mt-2 text-zinc-950">Збери свій лук.</h1>
               <p className="text-base sm:text-lg text-zinc-600 mt-3 max-w-xl font-medium">
@@ -286,7 +267,6 @@ export function Storefront() {
             </div>
           </div>
 
-          {/* Перемикач В наявності / Під замовлення + Пошук */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <nav className="stock-tabs w-full lg:w-auto lg:flex-1" aria-label="Тип товарів">
               {['stock', 'preorder'].map(t => (
@@ -310,7 +290,6 @@ export function Storefront() {
               ))}
             </nav>
 
-            {/* Пошук по словах у межах активної вкладки */}
             <div className="relative w-full lg:w-[340px] shrink-0">
               <Search
                 size={18}
@@ -348,7 +327,6 @@ export function Storefront() {
             </div>
           </div>
 
-          {/* 1-й рівень: 6 компактних груп */}
           <div className="filter-bar">
             <nav className="category-list" aria-label="Розділи">
               {groupNames.map(g => (
@@ -369,7 +347,6 @@ export function Storefront() {
             </nav>
           </div>
 
-          {/* 2-й рівень: підкатегорії обраної групи */}
           {!normalizedSearch && group !== 'Всі товари' && availableSubs.length > 0 && (
             <div className="filter-bar mt-2 pt-2 border-t border-border/60 animate-catalog-switch">
               <nav className="category-list" aria-label="Підкатегорії">
@@ -611,7 +588,7 @@ export function Storefront() {
         </div>
       )}
 
-      {/* ============ ОНОВЛЕНА МОДАЛКА ТОВАРУ ============ */}
+      {/* Модалка товару */}
       <Dialog
         open={selected !== null}
         onOpenChange={open => {
@@ -632,7 +609,6 @@ export function Storefront() {
             const pricing = getPromoPricing(selected.price);
             return (
               <div className="detail-grid animate-catalog-switch">
-                {/* Ліва колонка: фіксована свайп-галерея */}
                 <div className="min-w-0">
                   <div className="relative w-full h-[330px] sm:h-[430px] bg-zinc-100 rounded-2xl overflow-hidden border border-zinc-200/70">
                     <div
@@ -715,7 +691,6 @@ export function Storefront() {
                   )}
                 </div>
 
-                {/* Права колонка */}
                 <div className="detail-copy">
                   <div className="pr-10">
                     <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-zinc-500">
@@ -738,11 +713,10 @@ export function Storefront() {
                     </Link>
                   </div>
 
-                  {/* Виправлений блок ціни та Black Friday без переносів і налізлих плашок */}
                   <div className="flex flex-wrap items-center justify-between gap-3 bg-zinc-100/90 rounded-2xl px-4 py-3">
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-600 whitespace-nowrap">
-                        {pricing.isPromo ? 'Black Friday' : 'Ціна'}
+                        {pricing.isPromo ? 'Акційна ціна' : 'Ціна'}
                       </span>
                       {pricing.isPromo && (
                         <span className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-black text-white whitespace-nowrap shrink-0">
@@ -763,7 +737,6 @@ export function Storefront() {
                     </div>
                   </div>
 
-                  {/* Вибір розміру */}
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-zinc-800">
@@ -792,7 +765,6 @@ export function Storefront() {
                     </div>
                   </div>
 
-                  {/* Деталі та опис */}
                   <div className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-3.5 sm:p-4">
                     <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-zinc-900 mb-2">
                       Деталі та заміри
@@ -802,7 +774,6 @@ export function Storefront() {
                     </DialogDescription>
                   </div>
 
-                  {/* Кнопки дії */}
                   <div className="detail-actions">
                     <Button
                       className="interactive-btn h-12 text-base font-extrabold rounded-xl shadow-md"
@@ -949,328 +920,11 @@ export function Storefront() {
         </SheetContent>
       </Sheet>
 
-      <Checkout items={checkout} onClose={() => setCheckout(null)} onSuccess={() => setCart([])} />
+      <CheckoutDialog
+        items={checkout}
+        onClose={() => setCheckout(null)}
+        onSuccess={() => setCart([])}
+      />
     </div>
-  );
-}
-
-/* ============ ОНОВЛЕНИЙ КОМПАКТНИЙ CHECKOUT ============ */
-function Checkout({
-  items,
-  onClose,
-  onSuccess,
-}: {
-  items: CartItem[] | null;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const sendOrder = useServerFn(submitOrder);
-  const [payments, setPayments] = useState<Payments>({ stock: 'cod', preorder: 'half' });
-  const [customer, setCustomer] = useState({
-    name: '',
-    phone: '+380',
-    city: '',
-    branch: '',
-    social: '',
-  });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [orderId, setOrderId] = useState('');
-  const [requestId, setRequestId] = useState('');
-
-  useEffect(() => {
-    if (items) {
-      setRequestId(generateUUID());
-      setOrderId('');
-      setError('');
-    }
-  }, [items]);
-
-  const totals = calculateOrder(items ?? [], payments);
-
-  return (
-    <Dialog
-      open={items !== null}
-      onOpenChange={open => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="checkout-modal relative [&>button:last-child]:hidden">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Закрити оформлення"
-          className="fixed sm:absolute top-3.5 right-3.5 z-50 h-11 w-11 rounded-full bg-zinc-950/85 hover:bg-zinc-950 text-white shadow-lg backdrop-blur-md flex items-center justify-center transition active:scale-90 border border-white/15"
-        >
-          <X className="w-6 h-6 stroke-[2.5]" />
-        </button>
-
-        {orderId ? (
-          <div className="success-state animate-catalog-switch">
-            <div className="success-icon">
-              <Check size={32} />
-            </div>
-            <DialogTitle className="text-2xl font-black uppercase">
-              Замовлення прийнято!
-            </DialogTitle>
-            <DialogDescription className="text-base font-medium text-zinc-700 max-w-md">
-              Менеджер скоро зв’яжеться з тобою, уточнить твої заміри та допоможе остаточно
-              підібрати ідеальний розмір перед відправкою.
-            </DialogDescription>
-            <p className="text-sm font-bold text-zinc-500">Номер заявки: #{orderId.slice(0, 8)}</p>
-            <Button className="interactive-btn h-12 px-6 text-base font-extrabold rounded-xl" onClick={onClose}>
-              Назад у каталог <ArrowRight />
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col">
-            <div className="pr-11">
-              <DialogTitle className="text-xl sm:text-2xl font-black uppercase text-zinc-950">
-                Оформлення замовлення
-              </DialogTitle>
-              <DialogDescription className="text-xs sm:text-sm font-medium text-zinc-600 mt-0.5">
-                Швидке оформлення за 30 секунд · Відправка Новою Поштою
-              </DialogDescription>
-            </div>
-
-            <form
-              className="mt-3 space-y-4"
-              onSubmit={async e => {
-                e.preventDefault();
-                if (!items || busy) return;
-                setBusy(true);
-                setError('');
-                try {
-                  const result = await sendOrder({
-                    data: {
-                      requestId,
-                      items: items.map(i => ({
-                        id: i.product.id,
-                        size: i.size,
-                        quantity: i.quantity,
-                      })),
-                      payments,
-                      customer,
-                    },
-                  });
-                  setOrderId(result.id);
-                  trackGoogleAdsPurchase(totals.total, result.id);
-                  onSuccess();
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : 'Не вдалося оформити замовлення',
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <div className="bg-zinc-50 rounded-2xl px-3.5 py-2 border border-zinc-200/80 divide-y divide-zinc-200/70">
-                {items?.map(i => (
-                  <div className="flex items-center gap-3 py-2" key={`${i.product.id}-${i.size}`}>
-                    <img
-                      src={getProductImages(i.product.images)[0]}
-                      alt={i.product.title}
-                      className="w-12 h-14 rounded-lg object-contain bg-white border border-zinc-200/70 shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="uppercase font-extrabold text-zinc-950 text-xs sm:text-sm truncate">
-                        {cleanProductTitle(i.product.title)}
-                      </div>
-                      <div className="text-xs font-semibold text-zinc-600 mt-0.5">
-                        Розмір: <span className="text-zinc-950 font-bold">{i.size}</span> ·{' '}
-                        {i.quantity} шт.
-                      </div>
-                    </div>
-                    <strong className="text-sm sm:text-base font-black text-red-600 shrink-0">
-                      {money(getPromoPricing(i.product.price).finalPrice * i.quantity)}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-
-              {totals.stock > 0 && (
-                <div>
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-700 mb-2">
-                    Оплата товарів з України
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(['cod', 'advance'] as const).map(p => (
-                      <label
-                        className="payment-choice !mt-0 !p-3 text-xs sm:text-sm font-semibold"
-                        key={p}
-                      >
-                        <input
-                          type="radio"
-                          name="stockPayment"
-                          checked={payments.stock === p}
-                          onChange={() => setPayments(prev => ({ ...prev, stock: p }))}
-                        />
-                        <span>{paymentLabels[p]}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {totals.preorder > 0 && (
-                <div>
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-700 mb-2">
-                    Оплата товарів під замовлення
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(['half', 'full'] as const).map(p => (
-                      <label
-                        className="payment-choice !mt-0 !p-3 text-xs sm:text-sm font-semibold"
-                        key={p}
-                      >
-                        <input
-                          type="radio"
-                          name="preorderPayment"
-                          checked={payments.preorder === p}
-                          onChange={() => setPayments(prev => ({ ...prev, preorder: p }))}
-                        />
-                        <span>{paymentLabels[p]}</span>
-                      </label>
-                    ))}
-                  </div>
-
-                  <div className="mt-2 flex items-start gap-2.5 rounded-xl bg-zinc-100 px-3 py-2.5 text-xs text-zinc-700 leading-snug">
-                    <Package className="shrink-0 mt-0.5 text-zinc-600" size={16} />
-                    <span>
-                      <strong className="text-zinc-950">Доставка з-за кордону:</strong> 17$/кг по
-                      фактичній вазі після прибуття в Україну (наприклад, джинси ~600 г ≈ 10$).
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-zinc-700 mb-2">
-                  Дані для Нової Пошти
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {(
-                    [
-                      {
-                        key: 'name',
-                        label: 'Прізвище та Ім’я',
-                        placeholder: 'Іваненко Іван',
-                        autocomplete: 'name',
-                      },
-                      {
-                        key: 'phone',
-                        label: 'Телефон',
-                        placeholder: '+380 XX XXX XX XX',
-                        autocomplete: 'tel',
-                      },
-                      {
-                        key: 'city',
-                        label: 'Місто / Селище',
-                        placeholder: 'Львів',
-                        autocomplete: 'address-level2',
-                      },
-                      {
-                        key: 'branch',
-                        label: 'Відділення / Поштомат НП',
-                        placeholder: '№ відділення або адреса',
-                        autocomplete: 'off',
-                      },
-                      {
-                        key: 'social',
-                        label: 'Нік у Telegram або Instagram (для зв’язку)',
-                        placeholder: '@username',
-                        autocomplete: 'off',
-                      },
-                    ] as const
-                  ).map(f => (
-                    <label
-                      key={f.key}
-                      className={`field text-xs font-bold text-zinc-700 ${
-                        f.key === 'social' ? 'sm:col-span-2' : ''
-                      }`}
-                    >
-                      {f.label}
-                      <input
-                        required
-                        className="text-sm sm:text-base !py-2.5 !px-3"
-                        autoComplete={f.autocomplete}
-                        type={f.key === 'phone' ? 'tel' : 'text'}
-                        placeholder={f.placeholder}
-                        pattern={f.key === 'phone' ? '\\+380[0-9]{9}' : undefined}
-                        maxLength={f.key === 'phone' ? 13 : 120}
-                        value={customer[f.key]}
-                        onChange={e => {
-                          let value = e.target.value;
-                          if (f.key === 'phone') {
-                            const digits = value.replace(/\D/g, '');
-                            value =
-                              '+380' +
-                              (digits.startsWith('380') ? digits.slice(3) : digits).slice(0, 9);
-                          }
-                          setCustomer(prev => ({ ...prev, [f.key]: value }));
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200/90 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-950 leading-snug">
-                <Ruler className="shrink-0 mt-0.5 text-emerald-700" size={18} />
-                <div>
-                  <strong className="font-extrabold">Не переживай щодо розміру:</strong> після
-                  оформлення замовлення менеджер зв’яжеться з тобою в Telegram/Instagram, уточнить
-                  параметри та допоможе підібрати точний розмір перед відправкою.
-                </div>
-              </div>
-
-              {error && (
-                <p role="alert" className="error-text text-sm font-bold">
-                  {error}
-                </p>
-              )}
-
-              <div className="sticky bottom-[-20px] sm:bottom-[-28px] bg-white pt-3 pb-2 border-t border-zinc-200 z-20">
-                <div className="flex items-center justify-between text-xs font-bold text-zinc-600 mb-1">
-                  <span>
-                    Передоплата: <strong className="text-zinc-950">{money(totals.advance)}</strong>
-                    {totals.balance > 0 && (
-                      <>
-                        {' '}
-                        · При отриманні:{' '}
-                        <strong className="text-zinc-950">{money(totals.balance)}</strong>
-                      </>
-                    )}
-                  </span>
-                  {totals.discount > 0 && (
-                    <span className="text-emerald-600 font-extrabold">
-                      Знижка −{money(totals.discount)}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="text-sm font-extrabold uppercase text-zinc-800">Разом до сплати</span>
-                  <span className="text-xl sm:text-2xl font-black text-red-600">
-                    {money(totals.total)}
-                  </span>
-                </div>
-
-                <Button
-                  type="submit"
-                  size="lg"
-                  className="w-full interactive-btn h-12 text-base font-extrabold rounded-xl shadow-md"
-                  disabled={busy}
-                >
-                  {busy ? 'Оформлюємо…' : 'Підтвердити замовлення'}
-                  <ArrowRight />
-                </Button>
-              </div>
-            </form>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }

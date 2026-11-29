@@ -3,8 +3,21 @@ import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import type { Database } from '@/integrations/supabase/types';
-import { calculateOrder, paymentLabels, money, typeLabel, type Product } from './store';
-import { DEFAULT_TELEGRAM_CHAT_ID, deliverOrderMessage, telegramTokenConfigured, writeStoredBotToken } from './telegram';
+import {
+  calculateOrder,
+  money,
+  paymentLabels,
+  validateFullName,
+  type Product,
+} from './store';
+import {
+  DEFAULT_TELEGRAM_CHAT_ID,
+  deliverOrderMessage,
+  escapeHtml,
+  resolveSocialUrl,
+  telegramTokenConfigured,
+  writeStoredBotToken,
+} from './telegram';
 
 function getPublicSupabase() {
   const url = process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'];
@@ -99,6 +112,153 @@ export const listProducts = createServerFn({ method: 'GET' }).handler(async () =
   }
 });
 
+/* ==================== API НОВОЇ ПОШТИ (З КЕШЕМ) ==================== */
+
+export type NpCityOption = {
+  ref: string;
+  label: string;
+  shortName: string;
+};
+
+export type NpWarehouseOption = {
+  ref: string;
+  number: string;
+  description: string;
+  isPostomat: boolean;
+};
+
+const npCityCache = new Map<string, { items: NpCityOption[]; expiresAt: number }>();
+const npWarehouseCache = new Map<string, { items: NpWarehouseOption[]; expiresAt: number }>();
+
+const searchCitiesSchema = z.object({ query: z.string().trim().min(2).max(80) });
+const warehousesSchema = z.object({ cityRef: z.string().trim().min(10).max(60) });
+
+export const searchNovaPoshtaCities = createServerFn({ method: 'GET' })
+  .inputValidator((input: unknown) => searchCitiesSchema.parse(input))
+  .handler(async ({ data }): Promise<{ configured: boolean; cities: NpCityOption[] }> => {
+    const apiKey = process.env['NOVA_POSHTA_API_KEY']?.trim();
+    if (!apiKey) {
+      return { configured: false, cities: [] };
+    }
+
+    const normalized = data.query.toLowerCase();
+    const cached = npCityCache.get(normalized);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { configured: true, cities: cached.items };
+    }
+
+    try {
+      const resp = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey,
+          modelName: 'Address',
+          calledMethod: 'searchSettlements',
+          methodProperties: {
+            CityName: data.query,
+            Limit: '15',
+            Page: '1',
+          },
+        }),
+      });
+
+      const json = (await resp.json()) as {
+        success?: boolean;
+        data?: Array<{
+          Addresses?: Array<{
+            DeliveryCity?: string;
+            Present?: string;
+            MainDescription?: string;
+          }>;
+        }>;
+      };
+
+      const addresses = json.data?.[0]?.Addresses ?? [];
+      const seen = new Set<string>();
+      const cities: NpCityOption[] = [];
+
+      for (const addr of addresses) {
+        const ref = addr.DeliveryCity?.trim();
+        const label = addr.Present?.trim();
+        if (!ref || !label || seen.has(ref)) continue;
+        seen.add(ref);
+        cities.push({
+          ref,
+          label,
+          shortName: addr.MainDescription?.trim() || label,
+        });
+      }
+
+      npCityCache.set(normalized, { items: cities, expiresAt: Date.now() + 600_000 });
+      return { configured: true, cities };
+    } catch (err) {
+      console.error('[NovaPoshta] searchSettlements error:', err);
+      return { configured: true, cities: [] };
+    }
+  });
+
+export const getNovaPoshtaWarehouses = createServerFn({ method: 'GET' })
+  .inputValidator((input: unknown) => warehousesSchema.parse(input))
+  .handler(async ({ data }): Promise<NpWarehouseOption[]> => {
+    const apiKey = process.env['NOVA_POSHTA_API_KEY']?.trim();
+    if (!apiKey) return [];
+
+    const cached = npWarehouseCache.get(data.cityRef);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+
+    try {
+      const resp = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey,
+          modelName: 'Address',
+          calledMethod: 'getWarehouses',
+          methodProperties: {
+            CityRef: data.cityRef,
+            Language: 'UA',
+          },
+        }),
+      });
+
+      const json = (await resp.json()) as {
+        success?: boolean;
+        data?: Array<{
+          Ref?: string;
+          Number?: string;
+          Description?: string;
+          CategoryOfWarehouse?: string;
+        }>;
+      };
+
+      const rawList = json.data ?? [];
+      const warehouses: NpWarehouseOption[] = rawList
+        .filter(w => w.Ref && w.Description)
+        .map(w => ({
+          ref: w.Ref!,
+          number: w.Number || '',
+          description: w.Description!,
+          isPostomat:
+            w.CategoryOfWarehouse === 'Postomat' ||
+            /поштомат/i.test(w.Description ?? ''),
+        }));
+
+      npWarehouseCache.set(data.cityRef, {
+        items: warehouses,
+        expiresAt: Date.now() + 600_000,
+      });
+      return warehouses;
+    } catch (err) {
+      console.error('[NovaPoshta] getWarehouses error:', err);
+      return [];
+    }
+  });
+
+/* ==================== ОФОРМЛЕННЯ ЗАМОВЛЕННЯ ==================== */
+
 const orderSchema = z.object({
   requestId: z.string().uuid(),
   items: z
@@ -112,20 +272,31 @@ const orderSchema = z.object({
     .min(1)
     .max(50),
   payments: z.object({
-    stock: z.enum(['cod', 'advance']),
+    stock: z.enum(['cod', 'advance', 'full']),
     preorder: z.enum(['half', 'full']),
   }),
   customer: z.object({
-    name: z.string().min(3).max(120),
-    phone: z.string().regex(/^\+380\d{9}$/),
-    city: z.string().min(2).max(120),
-    branch: z.string().min(1).max(120),
-    social: z.string().min(2).max(120),
+    name: z
+      .string()
+      .trim()
+      .min(5, 'Вкажіть прізвище та ім’я')
+      .max(120)
+      .superRefine((val, ctx) => {
+        const err = validateFullName(val);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+\d{10,15}$/, 'Введіть коректний міжнародний номер телефону (наприклад: +380671234567)'),
+    city: z.string().trim().min(2, 'Оберіть або введіть місто доставки').max(160),
+    branch: z.string().trim().min(1, 'Оберіть або вкажіть відділення Нової Пошти').max(220),
+    social: z.string().trim().min(2, 'Вкажіть нік у Telegram або Instagram').max(120),
   }),
 });
 
 export const submitOrder = createServerFn({ method: 'POST' })
-  .validator((input: unknown) => orderSchema.parse(input))
+  .inputValidator((input: unknown) => orderSchema.parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
     const itemIds = [...new Set(data.items.map(i => i.id))];
@@ -158,10 +329,23 @@ export const submitOrder = createServerFn({ method: 'POST' })
       return { product, size: line.size, quantity: line.quantity };
     });
 
+    let firstPhotoUrl: string | undefined;
+    const rawFirstImg = items[0]?.product.images?.find(img => Boolean(img && img.trim()));
+    if (rawFirstImg) {
+      if (rawFirstImg.startsWith('storage:')) {
+        const { data: signed } = await supabaseAdmin.storage
+          .from('product-photos')
+          .createSignedUrl(rawFirstImg.slice(8), 3600);
+        firstPhotoUrl = signed?.signedUrl || undefined;
+      } else if (/^https?:\/\//i.test(rawFirstImg)) {
+        firstPhotoUrl = rawFirstImg;
+      }
+    }
+
     const totals = calculateOrder(items, data.payments);
     const lines = items.map(i => ({
       id: i.product.id,
-      title: i.product.title,
+      title: i.product.title.replace(/[⚡🔥‼️❗️✅💥]+/g, '').trim(),
       type: i.product.type,
       price: i.product.price,
       size: i.size,
@@ -214,17 +398,62 @@ export const submitOrder = createServerFn({ method: 'POST' })
       await supabaseAdmin.from('store_settings').upsert({ id: 'main', telegram_chat_id: chatId });
     }
 
-    const text = [
-      `Нове замовлення Skyeagles Shop №${orderId.slice(0, 8)}`,
-      ...lines.map(
-        i =>
-          `${typeLabel(i.type)}\n${i.title}\nРозмір: ${i.size} · Кількість: ${i.quantity}\nЦіна: ${money(i.price)}\nОплата: ${paymentLabels[i.type === 'stock' ? data.payments.stock : data.payments.preorder]}`,
-      ),
-      `Разом: ${money(totals.total)}\nПередоплата: ${money(totals.advance)}\nЗнижка: ${money(totals.discount)}`,
-      `Покупець: ${data.customer.name}\nТелефон: ${data.customer.phone}\nМісто: ${data.customer.city}\nНова Пошта: ${data.customer.branch}\nСоцмережа: ${data.customer.social}`,
+    const shortId = orderId.slice(0, 8).toUpperCase();
+    const itemsHtml = lines
+      .map(i => {
+        const badge = i.type === 'stock' ? '🟢 В наявності (UA)' : '🟡 Під замовлення';
+        const payLabel = paymentLabels[i.type === 'stock' ? data.payments.stock : data.payments.preorder];
+        return [
+          `<b>${escapeHtml(i.title)}</b>`,
+          `${badge} · Розмір: <b>${escapeHtml(i.size)}</b> · <b>${i.quantity} шт.</b>`,
+          `Ціна: <b>${money(i.price)}</b> · <i>${escapeHtml(payLabel)}</i>`,
+        ].join('\n');
+      })
+      .join('\n\n');
+
+    const financeLines = [
+      `💰 <b>Разом:</b> ${money(totals.total)}`,
+      `💳 <b>До сплати зараз:</b> ${money(totals.advance)}`,
+      totals.balance > 0 ? `📦 <b>При отриманні:</b> ${money(totals.balance)}` : null,
+      totals.discount > 0 ? `🎁 <b>Знижка:</b> −${money(totals.discount)}` : null,
+    ].filter(Boolean);
+
+    const deliveryLines = [
+      `👤 <b>Отримувач:</b> <code>${escapeHtml(data.customer.name)}</code>`,
+      `📞 <b>Телефон:</b> <code>${escapeHtml(data.customer.phone)}</code>`,
+      `🏙 <b>Місто:</b> ${escapeHtml(data.customer.city)}`,
+      `📮 <b>Нова Пошта:</b> ${escapeHtml(data.customer.branch)}`,
+      `💬 <b>Зв’язок:</b> <code>${escapeHtml(data.customer.social)}</code>`,
+    ];
+
+    const htmlCaption = [
+      `🛍 <b>НОВЕ ЗАМОВЛЕННЯ #${shortId}</b>`,
+      itemsHtml,
+      financeLines.join('\n'),
+      deliveryLines.join('\n'),
     ].join('\n\n');
 
-    const delivered = await deliverOrderMessage(chatId, text);
+    const plainText = [
+      `НОВЕ ЗАМОВЛЕННЯ #${shortId}`,
+      ...lines.map(i => `${i.title} (${i.size}) x${i.quantity} — ${money(i.price)}`),
+      `Разом: ${money(totals.total)} | Передоплата: ${money(totals.advance)}`,
+      `Отримувач: ${data.customer.name}\nТелефон: ${data.customer.phone}\nМісто: ${data.customer.city}\nНП: ${data.customer.branch}\nСоцмережа: ${data.customer.social}`,
+    ].join('\n\n');
+
+    const socialUrl = resolveSocialUrl(data.customer.social);
+    const replyMarkup = socialUrl
+      ? {
+          inline_keyboard: [[{ text: '💬 Написати клієнту', url: socialUrl }]],
+        }
+      : undefined;
+
+    const delivered = await deliverOrderMessage(chatId, {
+      htmlCaption,
+      plainText,
+      photoUrl: firstPhotoUrl,
+      replyMarkup,
+    });
+
     await supabaseAdmin
       .from('orders')
       .update({ telegram_status: delivered ? 'sent' : 'failed' })
@@ -273,7 +502,7 @@ const telegramSchema = z.object({
 
 export const saveTelegramSettings = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .validator((input: unknown) => telegramSchema.parse(input))
+  .inputValidator((input: unknown) => telegramSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { data: allowed } = await context.supabase.rpc('has_role', {
       _user_id: context.userId,
@@ -293,7 +522,7 @@ export const saveTelegramSettings = createServerFn({ method: 'POST' })
     return { ok: true, tokenConfigured: await telegramTokenConfigured() };
   });
 
-  export const generateProductDescription = createServerFn({ method: 'POST' })
+export const generateProductDescription = createServerFn({ method: 'POST' })
   .inputValidator(
     (data: {
       title: string;
