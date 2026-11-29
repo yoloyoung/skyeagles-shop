@@ -29,12 +29,70 @@ export async function telegramTokenConfigured() {
   );
 }
 
-export async function deliverOrderMessage(chatId: string, text: string) {
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function resolveSocialUrl(rawSocial: string): string | null {
+  const cleaned = rawSocial.trim();
+  if (!cleaned) return null;
+  if (/^https?:\/\//i.test(cleaned)) return cleaned;
+
+  const igMatch = cleaned.match(/(?:inst|instagram)\s*[:\-]?\s*@?([a-zA-Z0-9._]{2,30})/i);
+  if (igMatch) {
+    return `https://www.instagram.com/${igMatch[1]}/`;
+  }
+
+  const handle = cleaned.replace(/^@+/, '').replace(/\s+/g, '');
+  if (/^[a-zA-Z0-9_]{4,32}$/.test(handle)) {
+    return `https://t.me/${handle}`;
+  }
+  if (/^[a-zA-Z0-9._]{2,30}$/.test(handle)) {
+    return `https://www.instagram.com/${handle}/`;
+  }
+  return null;
+}
+
+export type OrderTelegramPayload = {
+  htmlCaption: string;
+  plainText: string;
+  photoUrl?: string;
+  replyMarkup?: Record<string, unknown>;
+};
+
+export async function deliverOrderMessage(chatId: string, payload: OrderTelegramPayload | string) {
+  const normalized: OrderTelegramPayload =
+    typeof payload === 'string'
+      ? { htmlCaption: escapeHtml(payload), plainText: payload }
+      : payload;
+
   const stored = await readStoredBotToken();
   const botToken = process.env['TELEGRAM_BOT_TOKEN']?.trim() || stored;
+  const targetChatId = chatId.trim();
+
   if (botToken) {
-    const sent = await sendBotApi(botToken, chatId.trim(), text);
-    if (sent) return true;
+    if (normalized.photoUrl && normalized.htmlCaption.length <= 1020) {
+      const photoSent = await sendBotPhoto(
+        botToken,
+        targetChatId,
+        normalized.photoUrl,
+        normalized.htmlCaption,
+        normalized.replyMarkup,
+      );
+      if (photoSent) return true;
+    }
+
+    const msgSent = await sendBotMessage(
+      botToken,
+      targetChatId,
+      normalized.htmlCaption,
+      normalized.replyMarkup,
+    );
+    if (msgSent) return true;
   } else {
     console.error('[Telegram] Missing TELEGRAM_BOT_TOKEN in .env and data/telegram.json');
   }
@@ -42,18 +100,57 @@ export async function deliverOrderMessage(chatId: string, text: string) {
   const connectionKey = process.env['TELEGRAM_API_KEY']?.trim();
   const gatewayKey = process.env['LOVABLE_API_KEY']?.trim();
   if (connectionKey && gatewayKey) {
-    return sendGateway(connectionKey, gatewayKey, chatId.trim(), text);
+    return sendGateway(connectionKey, gatewayKey, targetChatId, normalized.plainText);
   }
   return false;
 }
 
-async function sendBotApi(token: string, chatId: string, text: string) {
+async function sendBotPhoto(
+  token: string,
+  chatId: string,
+  photoUrl: string,
+  caption: string,
+  replyMarkup?: Record<string, unknown>,
+) {
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        photo: photoUrl,
+        caption,
+        parse_mode: 'HTML',
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
+    });
+    const result = (await response.json()) as { ok?: boolean; description?: string };
+    if (response.ok && result.ok === true) return true;
+    console.error('[Telegram] sendPhoto fallback to sendMessage:', result.description ?? result);
+  } catch (err) {
+    console.error('[Telegram] sendPhoto network error:', err);
+  }
+  return false;
+}
+
+async function sendBotMessage(
+  token: string,
+  chatId: string,
+  text: string,
+  replyMarkup?: Record<string, unknown>,
+) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text }),
+        body: JSON.stringify({
+          chat_id: chatId,
+          text,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }),
       });
       const result = (await response.json()) as { ok?: boolean; description?: string };
       if (response.ok && result.ok === true) return true;
