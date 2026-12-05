@@ -4,10 +4,15 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  CreditCard,
+  HelpCircle,
   Loader2,
   MapPin,
   Package,
+  Plane,
   Ruler,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -54,6 +59,7 @@ export function CheckoutDialog({
 }) {
   const formId = useId();
   const [payments, setPayments] = useState<Payments>({ stock: 'advance', preorder: 'half' });
+  const [preorderFaqOpen, setPreorderFaqOpen] = useState(false);
   const [name, setName] = useState('');
   const [countryCode, setCountryCode] = useState<(typeof PHONE_COUNTRIES)[number]['code']>('UA');
   const [phoneDigits, setPhoneDigits] = useState('');
@@ -231,6 +237,7 @@ export function CheckoutDialog({
     setOrderId('');
     setError('');
     setTouched({});
+    setPreorderFaqOpen(false);
     onClose();
   };
 
@@ -241,15 +248,10 @@ export function CheckoutDialog({
     desc: string;
   }> = [
     {
-      key: 'cod',
-      title: 'Накладний платіж',
-      desc: 'Оплата повної суми при отриманні та огляді на Новій Пошті',
-    },
-    {
       key: 'advance',
       title: 'Накладний платіж по передоплаті',
       badge: { text: 'Популярний', tone: 'emerald' },
-      desc: 'Передоплата 150 грн зараз, решта при огляді на НП',
+      desc: 'Передоплата 150 грн після підтвердження менеджером, решта при огляді на НП',
     },
     {
       key: 'full',
@@ -282,8 +284,8 @@ export function CheckoutDialog({
             </DialogTitle>
             <DialogDescription className="text-sm sm:text-base font-medium text-zinc-700 mt-3 max-w-md mx-auto leading-relaxed">
               Заявка вже у менеджера в Telegram. Найближчим часом ми напишемо вам у{' '}
-              <strong className="text-zinc-950">{social}</strong> для підтвердження розміру та
-              відправки реквізитів.
+              <strong className="text-zinc-950">{social}</strong>, уточнимо розмір і заміри та
+              надішлемо реквізити для оплати.
             </DialogDescription>
             <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
               <Button
@@ -301,14 +303,15 @@ export function CheckoutDialog({
                 Оформлення замовлення
               </DialogTitle>
               <DialogDescription className="text-xs sm:text-sm font-semibold text-zinc-600 mt-1">
-                Доставка Новою Поштою · Оплата після підтвердження менеджером
+                Без оплати на сайті · Реквізити надсилає менеджер після узгодження розміру
               </DialogDescription>
             </div>
 
             {/* Міні-картка товарів */}
             <div className="bg-zinc-50 border border-zinc-200/90 rounded-2xl p-3 sm:p-3.5 mt-3.5 space-y-2.5">
               {items.map(i => {
-                const linePrice = getPromoPricing(i.product.price).finalPrice * i.quantity;
+                const linePrice =
+                  getPromoPricing(i.product.price, i.product.id).finalPrice * i.quantity;
                 return (
                   <div
                     key={`${i.product.id}-${i.size}`}
@@ -325,7 +328,12 @@ export function CheckoutDialog({
                       </p>
                       <p className="text-[11px] sm:text-xs font-semibold text-zinc-600 mt-0.5">
                         Розмір: <strong className="text-zinc-950">{i.size}</strong> · {i.quantity}{' '}
-                        шт.
+                        шт. ·{' '}
+                        <span className="text-zinc-500">
+                          {i.product.type === 'stock'
+                            ? 'В наявності (1–2 дні)'
+                            : 'Під замовлення (13–18 днів)'}
+                        </span>
                       </p>
                     </div>
                     <div className="text-right shrink-0">
@@ -338,7 +346,7 @@ export function CheckoutDialog({
               })}
             </div>
 
-            {/* Крок 1: Спосіб оплати */}
+            {/* Крок 1: Спосіб оплати (В наявності) */}
             {totals.stock > 0 && (
               <div className="mt-4">
                 <h3 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-zinc-800 mb-2">
@@ -399,11 +407,21 @@ export function CheckoutDialog({
               </div>
             )}
 
-            {totals.preorder > 0 && (
+            {/* Крок 1: Спосіб оплати (Під замовлення) + Інфо-аккордеон */}
+{/* Крок 1: Спосіб оплати (Під замовлення) + Інфо-акордеон */}
+{totals.preorder > 0 && (
               <div className="mt-4">
-                <h3 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-zinc-800 mb-2">
-                  Спосіб оплати (Товари під замовлення)
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h3 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-zinc-800">
+                    {totals.stock > 0
+                      ? 'Спосіб оплати (Під замовлення)'
+                      : '1. Спосіб оплати (Під замовлення)'}
+                  </h3>
+                  <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                    + Доставка з Китаю $17 / кг
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
@@ -430,8 +448,8 @@ export function CheckoutDialog({
                           payments.preorder === 'half' ? 'text-zinc-300' : 'text-zinc-600'
                         }`}
                       >
-                        50% зараз ({money(Math.round(totals.preorder * 0.5))}), решта по прибуттю в
-                        Україну
+                      {money(Math.round(totals.preorder * 0.5))} зараз на викуп + доставка
+                      ($17/кг) по прибуттю на склад, решта 50% на Новій Пошті при отриманні
                       </p>
                     </div>
                   </button>
@@ -457,7 +475,7 @@ export function CheckoutDialog({
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="font-extrabold text-xs sm:text-sm">
-                          Повна оплата 100%
+                          Повна оплата за товар 100%
                         </span>
                         <span className="text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-500 text-white whitespace-nowrap">
                           Знижка −150 грн
@@ -468,10 +486,101 @@ export function CheckoutDialog({
                           payments.preorder === 'full' ? 'text-zinc-300' : 'text-zinc-600'
                         }`}
                       >
-                        Оплата одразу повністю з економією 150 грн
+                        100% за річ одразу зі знижкою 150 грн + доставка ($17/кг) по прибуттю на
+                        склад, на пошті за товар вже 0 грн
                       </p>
                     </div>
                   </button>
+                </div>
+
+                {/* Кнопка-пояснення: тарифи доставки $17/кг, приклади та порядок оплати */}
+                <div className="mt-2.5 rounded-xl border border-zinc-200 bg-zinc-50/90 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setPreorderFaqOpen(v => !v)}
+                    aria-expanded={preorderFaqOpen}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-zinc-900 hover:bg-zinc-100/80 transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <HelpCircle size={15} className="text-sky-600 shrink-0" />
+                      <span>Скільки коштує доставка ($17/кг) і як проходить замовлення?</span>
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`text-zinc-500 shrink-0 transition-transform duration-200 ${
+                        preorderFaqOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {preorderFaqOpen && (
+                    <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-200/70 space-y-3 text-xs text-zinc-700 animate-catalog-switch">
+                      <div className="flex items-start gap-2.5">
+                        <Plane size={15} className="text-sky-600 shrink-0 mt-0.5" />
+                        <div className="leading-relaxed space-y-1.5 flex-1">
+                          <p>
+                            <strong className="text-zinc-950">
+                              Доставка з Китаю в Україну — $17 за 1 кг
+                            </strong>{' '}
+                            (не входить у ціну товару на сайті й оплачується окремо по прибуттю на
+                            склад за фактичною вагою).
+                          </p>
+                          <div className="rounded-lg bg-white border border-zinc-200/90 p-2.5 space-y-1">
+                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500 block">
+                              Орієнтовна вага та вартість доставки:
+                            </span>
+                            <div className="flex justify-between text-[11px] sm:text-xs">
+                              <span>👕 Футболка / кепка (~0.3–0.4 кг)</span>
+                              <strong className="text-zinc-950">~$5–7 (~210–290 грн)</strong>
+                            </div>
+                            <div className="flex justify-between text-[11px] sm:text-xs">
+                              <span>👖 Джинси / худі (~0.7–0.9 кг)</span>
+                              <strong className="text-zinc-950">~$12–15 (~500–630 грн)</strong>
+                            </div>
+                            <div className="flex justify-between text-[11px] sm:text-xs">
+                              <span>👟 Кросівки / пуховик (~1.2–1.5 кг)</span>
+                              <strong className="text-zinc-950">~$20–25 (~840–1 050 грн)</strong>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <CreditCard size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                        <div className="leading-relaxed">
+                          <strong className="text-zinc-950 block mb-1">
+                            Як проходить оплата по кроках:
+                          </strong>
+                          <ol className="list-decimal list-inside space-y-1 text-zinc-700">
+                            <li>
+                              <strong className="text-zinc-950">Заявка без списання:</strong> ви
+                              оформлюєте замовлення, менеджер пише в Telegram/Instagram, уточнює
+                              розмір і надсилає реквізити.
+                            </li>
+                            <li>
+                              <strong className="text-zinc-950">Передоплата 50% на викуп:</strong>{' '}
+                              викуповуємо річ індивідуально під ваш розмір у постачальника в Китаї.
+                            </li>
+                            <li>
+                              <strong className="text-zinc-950">
+                                Доставка ($17/кг) по прибуттю на склад:
+                              </strong>{' '}
+                              річ приходить на склад, її зважують і надсилають вам детальний
+                              фото-звіт — тільки після цього ви оплачуєте доставку за фактичною
+                              вагою.
+                            </li>
+                            <li>
+                              <strong className="text-zinc-950">
+                                Решта 50% — при отриманні на НП:
+                              </strong>{' '}
+                              забираєте посилку на Новій Пошті та доплачуєте другу половину за товар
+                              (або 0 грн, якщо обрали повну оплату 100%).
+                            </li>
+                          </ol>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -791,13 +900,22 @@ export function CheckoutDialog({
               </div>
             </div>
 
-            {/* Блок довіри */}
-            <div className="mt-4 rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 flex items-start gap-2.5 text-xs text-emerald-950">
-              <Ruler size={16} className="text-emerald-700 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                <strong>Не переживай щодо розміру:</strong> після оформлення замовлення менеджер
-                зв’яжеться з тобою, уточнить параметри та надішле реквізити перед відправкою.
-              </p>
+            {/* Блок довіри та пояснення моменту оплати */}
+            <div className="mt-4 rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 space-y-2 text-xs text-emerald-950">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong>Оплата тільки після підтвердження:</strong> після натискання кнопки
+                  менеджер зв’яжеться з вами, узгодить розмір та надішле реквізити для оплати.
+                </p>
+              </div>
+              <div className="flex items-start gap-2.5 pt-1.5 border-t border-emerald-200/60">
+                <Ruler size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong>Доставка Новою Поштою по Україні:</strong> орієнтовно{' '}
+                  <strong>80–120 грн</strong> за тарифами перевізника (оплачується при отриманні).
+                </p>
+              </div>
             </div>
 
             {error && (
@@ -814,11 +932,13 @@ export function CheckoutDialog({
             <div className="mt-4 pt-3.5 border-t border-zinc-200 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-semibold text-zinc-600 mb-1.5">
                 <span className="whitespace-nowrap">
-                  До сплати зараз: <strong className="text-zinc-950">{money(totals.advance)}</strong>
+                  Передоплата (після підтвердження):{' '}
+                  <strong className="text-zinc-950">{money(totals.advance)}</strong>
                 </span>
                 {totals.balance > 0 && (
                   <span className="whitespace-nowrap">
-                    При отриманні: <strong className="text-zinc-950">{money(totals.balance)}</strong>
+                    Решта на НП при отриманні:{' '}
+                    <strong className="text-zinc-950">{money(totals.balance)}</strong>
                   </span>
                 )}
               </div>

@@ -3,7 +3,7 @@ import type { Database } from '@/integrations/supabase/types';
 export type Product = Database['public']['Tables']['products']['Row'];
 export type CartItem = { product: Product; size: string; quantity: number };
 export type Payments = {
-  stock: 'cod' | 'advance' | 'full';
+  stock: 'advance' | 'full';
   preorder: 'half' | 'full';
 };
 
@@ -45,51 +45,110 @@ export const money = (value: number) => `${new Intl.NumberFormat('uk-UA').format
 export const typeLabel = (type: string) =>
   type === 'stock' ? 'Наявність в Україні' : 'Під замовлення';
 
+/**
+ * Нормалізація тексту для пошуку: зводить кириличні двійники (а, с, е, і, о, р, х, у, к, м, т, н, в)
+ * до латиниці, щоб товари з антибан-літерами з Instagram (наприклад "Vеsсаrtеs") завжди знаходились.
+ */
+const HOMOGLYPHS_MAP: Record<string, string> = {
+  а: 'a',
+  в: 'b',
+  с: 'c',
+  е: 'e',
+  є: 'e',
+  і: 'i',
+  ї: 'i',
+  к: 'k',
+  м: 'm',
+  н: 'h',
+  о: 'o',
+  р: 'p',
+  т: 't',
+  у: 'y',
+  х: 'x',
+  ё: 'e',
+  ы: 'i',
+  э: 'e',
+};
+
+export function normalizeSearchText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[авсенкімортхухёыэєії]/g, ch => HOMOGLYPHS_MAP[ch] ?? ch)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export const PRICE_ANCHOR_PROMO = {
   enabled: true,
-  markup: 500,   // +500 грн до базової ціни (перекреслена стара ціна: 1400 -> 1900)
-  discount: 500, // −500 грн на бейджі (фінальна ціна залишається 1400)
+  minPercent: 20,
+  maxPercent: 35,
 } as const;
 
-export function getPromoPricing(basePrice: number) {
-  if (!PRICE_ANCHOR_PROMO.enabled) {
+function hashSeed(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Повертає реалістичну знижку від 20% до 35%, прив'язану до ID товару (або ціни).
+ * Фінальна ціна залишається реальною ціною товару, а перекреслена стара ціна
+ * розраховується так, щоб знижка становила рівно N% і була красиво округлена.
+ */
+export function getPromoPricing(basePrice: number, seed?: string) {
+  if (!PRICE_ANCHOR_PROMO.enabled || basePrice <= 0) {
     return {
       isPromo: false,
       oldPrice: basePrice,
       finalPrice: basePrice,
+      discountPercent: 0,
       badgeDiscount: 0,
     };
   }
-  const oldPrice = basePrice + PRICE_ANCHOR_PROMO.markup;
-  const finalPrice = Math.max(1, oldPrice - PRICE_ANCHOR_PROMO.discount);
+
+  const hash = hashSeed(seed || String(basePrice));
+  const span = PRICE_ANCHOR_PROMO.maxPercent - PRICE_ANCHOR_PROMO.minPercent + 1;
+  const discountPercent = PRICE_ANCHOR_PROMO.minPercent + (hash % span);
+
+  const rawOld = basePrice / (1 - discountPercent / 100);
+  const roundedOld = Math.max(basePrice + 100, Math.round(rawOld / 50) * 50);
+  const actualPercent = Math.min(
+    35,
+    Math.max(20, Math.round(((roundedOld - basePrice) / roundedOld) * 100)),
+  );
+
   return {
     isPromo: true,
-    oldPrice,
-    finalPrice,
-    badgeDiscount: PRICE_ANCHOR_PROMO.discount,
+    oldPrice: roundedOld,
+    finalPrice: basePrice,
+    discountPercent: actualPercent,
+    badgeDiscount: roundedOld - basePrice,
   };
 }
 
 export function calculateOrder(items: CartItem[], payments: Payments) {
   const stock = items
     .filter(i => i.product.type === 'stock')
-    .reduce((sum, i) => sum + getPromoPricing(i.product.price).finalPrice * i.quantity, 0);
+    .reduce(
+      (sum, i) => sum + getPromoPricing(i.product.price, i.product.id).finalPrice * i.quantity,
+      0,
+    );
   const preorder = items
     .filter(i => i.product.type === 'preorder')
-    .reduce((sum, i) => sum + getPromoPricing(i.product.price).finalPrice * i.quantity, 0);
+    .reduce(
+      (sum, i) => sum + getPromoPricing(i.product.price, i.product.id).finalPrice * i.quantity,
+      0,
+    );
 
   const discount = preorder > 0 && payments.preorder === 'full' ? Math.min(150, preorder) : 0;
   const total = stock + preorder - discount;
 
   let stockAdvance = 0;
   if (stock > 0) {
-    if (payments.stock === 'advance') {
-      stockAdvance = Math.min(150, stock);
-    } else if (payments.stock === 'full') {
-      stockAdvance = stock;
-    } else {
-      stockAdvance = 0;
-    }
+    stockAdvance = payments.stock === 'full' ? stock : Math.min(150, stock);
   }
 
   const preorderAdvance =
@@ -100,7 +159,6 @@ export function calculateOrder(items: CartItem[], payments: Payments) {
 }
 
 export const paymentLabels = {
-  cod: 'Накладний платіж (оплата при отриманні на НП)',
   advance: 'Накладний платіж по передоплаті (150 грн зараз, решта на НП)',
   half: 'Передоплата 50% зараз + решта по прибуттю',
   full: 'Повна оплата 100%',

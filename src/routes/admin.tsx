@@ -27,9 +27,10 @@ import { supabase } from '@/integrations/supabase/client';
 import {
   generateProductDescription,
   getAdminData,
+  invalidateProductsCache,
   saveTelegramSettings,
 } from '@/lib/store.functions';
-import { categories, money, type Product } from '@/lib/store';
+import { categories, money, normalizeSearchText, type Product } from '@/lib/store';
 
 export const Route = createFileRoute('/admin')({
   head: () => ({
@@ -50,6 +51,62 @@ export const Route = createFileRoute('/admin')({
 });
 
 const PAGE_SIZE = 40;
+
+function resolveAdminImage(raw?: string): string {
+  if (!raw) return '';
+  if (raw.startsWith('storage:')) {
+    const path = raw.slice(8).replace(/^\/+/, '');
+    if (!path) return '';
+    return supabase.storage.from('product-photos').getPublicUrl(path).data.publicUrl;
+  }
+  return raw;
+}
+
+/**
+ * Стискає фото у легкий WebP (до 1200px, ~80-150 КБ замість 2-4 МБ),
+ * щоб не спалювати Cached Egress і Storage у Supabase.
+ */
+async function compressImageToWebp(file: File, maxSide = 1200, quality = 0.82): Promise<Blob> {
+  if (typeof document === 'undefined') return file;
+  return new Promise(resolve => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      if (width > maxSide || height > maxSide) {
+        if (width >= height) {
+          height = Math.round((height * maxSide) / width);
+          width = maxSide;
+        } else {
+          width = Math.round((width * maxSide) / height);
+          height = maxSide;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        blob => {
+          resolve(blob || file);
+        },
+        'image/webp',
+        quality,
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
 
 function fileToBase64(file: File): Promise<{ base64: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
@@ -90,6 +147,7 @@ function Admin() {
 
   const load = useServerFn(getAdminData);
   const saveTelegram = useServerFn(saveTelegramSettings);
+  const clearServerCache = useServerFn(invalidateProductsCache);
   const queryClient = useQueryClient();
 
   const adminQuery = useQuery({
@@ -121,6 +179,7 @@ function Admin() {
   }, [search, statusFilter, catFilter]);
 
   const refresh = () => {
+    void clearServerCache();
     void queryClient.invalidateQueries({ queryKey: ['admin'] });
     void queryClient.invalidateQueries({ queryKey: ['products'] });
   };
@@ -129,13 +188,14 @@ function Admin() {
   const draftsCount = useMemo(() => allProducts.filter(p => !p.active).length, [allProducts]);
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeSearchText(search);
     return allProducts.filter(p => {
       if (statusFilter === 'drafts' && p.active) return false;
       if (statusFilter === 'active' && !p.active) return false;
       if (catFilter !== 'Усі' && p.category !== catFilter) return false;
-      if (q && !p.title.toLowerCase().includes(q) && !p.description.toLowerCase().includes(q)) {
-        return false;
+      if (q) {
+        const hay = normalizeSearchText(`${p.title} ${p.description}`);
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
@@ -475,7 +535,7 @@ function Admin() {
                 </>
               )}
 
-{tab === 'orders' && (
+              {tab === 'orders' && (
                 <>
                   <h2 className="font-semibold text-white mb-4">Замовлення</h2>
                   {adminQuery.data.orders.length ? (
@@ -746,7 +806,7 @@ function QuickProductRow({
     }
   };
 
-  const cover = product.images?.[0] || '';
+  const cover = resolveAdminImage(product.images?.[0]);
 
   return (
     <div
@@ -776,7 +836,6 @@ function QuickProductRow({
         </button>
 
         <div className="flex-1 w-full flex flex-col gap-2">
-          {/* Рядок 1: Назва + Ціна + Статус збереження */}
           <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
             <input
               type="text"
@@ -817,7 +876,6 @@ function QuickProductRow({
             )}
           </div>
 
-          {/* Рядок 2: Категорія + Тип + Розміри */}
           <div className="flex flex-wrap gap-2 items-center">
             <select
               value={category}
@@ -865,7 +923,6 @@ function QuickProductRow({
             />
           </div>
 
-          {/* Рядок 3: Опис + AI генерація */}
           <div className="relative">
             <textarea
               rows={2}
@@ -888,7 +945,6 @@ function QuickProductRow({
           </div>
         </div>
 
-        {/* Кнопки дій */}
         <div className="flex sm:flex-col gap-1.5 shrink-0 self-end sm:self-start">
           <Button
             variant="outline"
@@ -1096,18 +1152,26 @@ function ProductEditor({
             try {
               const images = [...form.images];
               for (const file of files) {
-                const ext =
-                  file.type === 'image/png'
+                const compressed = await compressImageToWebp(file);
+                const isWebp = compressed.type === 'image/webp';
+                const ext = isWebp
+                  ? 'webp'
+                  : file.type === 'image/png'
                     ? 'png'
-                    : file.type === 'image/webp'
-                      ? 'webp'
-                      : 'jpg';
+                    : 'jpg';
                 const path = `${crypto.randomUUID()}.${ext}`;
                 const { error } = await supabase.storage
                   .from('product-photos')
-                  .upload(path, file);
+                  .upload(path, compressed, {
+                    contentType: isWebp ? 'image/webp' : file.type || 'image/jpeg',
+                    cacheControl: '31536000',
+                    upsert: true,
+                  });
                 if (error) throw error;
-                images.push('storage:' + path);
+                const { data: pub } = supabase.storage
+                  .from('product-photos')
+                  .getPublicUrl(path);
+                images.push(pub.publicUrl || `storage:${path}`);
               }
               const record: Record<string, unknown> = {
                 ...form,
@@ -1223,12 +1287,12 @@ function ProductEditor({
             <p className="form-label text-zinc-300 mb-2">Фотографії</p>
             {form.images.map((image, index) => (
               <div
-                key={image}
+                key={`${image}-${index}`}
                 className="flex items-center justify-between text-xs text-zinc-300 border-b border-zinc-800 py-2"
               >
                 <div className="flex items-center gap-2">
                   <img
-                    src={image}
+                    src={resolveAdminImage(image)}
                     alt=""
                     className="w-10 h-10 object-cover rounded border border-zinc-700"
                   />
@@ -1254,7 +1318,7 @@ function ProductEditor({
             <label className="field text-zinc-300 mt-3">
               <span className="flex items-center gap-2">
                 <Upload size={15} />
-                Додати фото (до 10 МБ кожне)
+                Додати фото (до 10 МБ кожне, автостиснення в WebP)
               </span>
               <input
                 type="file"

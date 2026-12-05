@@ -71,7 +71,7 @@ export const Route = createFileRoute('/feed.xml')({
               sanitizeForGoogleMerchant(product.description) ||
               `${safeTitle}. Доставка Новою Поштою по Україні 1–2 дні.`;
 
-            const pricing = getPromoPricing(product.price);
+            const pricing = getPromoPricing(product.price, product.id)
             const productUrl = `${origin}/product/${product.id}`;
             const mainImage = toPermanentImageUrl(product.images[0] ?? '');
             const additionalImages = product.images

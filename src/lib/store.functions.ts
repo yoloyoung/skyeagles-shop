@@ -19,8 +19,30 @@ import {
   writeStoredBotToken,
 } from './telegram';
 
+function getSupabaseUrl(): string {
+  return (process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'] || '').replace(/\/+$/, '');
+}
+
+export function resolveStoragePhotoUrl(raw: string, baseUrl = getSupabaseUrl()): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('storage:')) {
+    const path = trimmed.slice(8).replace(/^\/+/, '');
+    return baseUrl && path ? `${baseUrl}/storage/v1/object/public/product-photos/${path}` : '';
+  }
+  const signPrefix = '/storage/v1/object/sign/product-photos/';
+  const signIdx = trimmed.indexOf(signPrefix);
+  if (signIdx !== -1) {
+    const base = trimmed.slice(0, signIdx);
+    const path = trimmed.slice(signIdx + signPrefix.length).split('?')[0];
+    return `${base}/storage/v1/object/public/product-photos/${path}`;
+  }
+  return trimmed;
+}
+
 function getPublicSupabase() {
-  const url = process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'];
+  const url = getSupabaseUrl();
   const key = process.env['SUPABASE_PUBLISHABLE_KEY'] || process.env['VITE_SUPABASE_ANON_KEY'];
   if (!url || !key) return null;
 
@@ -40,6 +62,11 @@ function getPublicSupabase() {
 }
 
 let cachedProducts: { data: Product[]; expiresAt: number } | null = null;
+
+export const invalidateProductsCache = createServerFn({ method: 'POST' }).handler(async () => {
+  cachedProducts = null;
+  return { ok: true };
+});
 
 export const listProducts = createServerFn({ method: 'GET' }).handler(async () => {
   try {
@@ -65,44 +92,17 @@ export const listProducts = createServerFn({ method: 'GET' }).handler(async () =
       return [] as Product[];
     }
 
-    const products: Product[] = data ?? [];
-
-    const storagePaths = new Set<string>();
-    for (const p of products) {
-      if (!Array.isArray(p.images)) {
-        p.images = [];
-        continue;
-      }
-      for (const img of p.images) {
-        if (typeof img === 'string' && img.startsWith('storage:')) {
-          storagePaths.add(img.slice(8));
-        }
-      }
-    }
-
-    if (storagePaths.size > 0) {
-      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-      const { data: signedList } = await supabaseAdmin.storage
-        .from('product-photos')
-        .createSignedUrls([...storagePaths], 3600);
-
-      const urlMap = new Map<string, string>();
-      for (const item of signedList ?? []) {
-        if (item.path && item.signedUrl) {
-          urlMap.set(item.path, item.signedUrl);
-        }
-      }
-
-      for (const p of products) {
-        p.images = p.images.map(img =>
-          img.startsWith('storage:') ? (urlMap.get(img.slice(8)) ?? '') : img,
-        );
-      }
-    }
+    const supabaseUrl = getSupabaseUrl();
+    const products: Product[] = (data ?? []).map(p => ({
+      ...p,
+      images: Array.isArray(p.images)
+        ? p.images.map(img => resolveStoragePhotoUrl(img, supabaseUrl)).filter(Boolean)
+        : [],
+    }));
 
     cachedProducts = {
       data: products,
-      expiresAt: Date.now() + 120_000,
+      expiresAt: Date.now() + 60_000,
     };
 
     return products;
@@ -272,7 +272,7 @@ const orderSchema = z.object({
     .min(1)
     .max(50),
   payments: z.object({
-    stock: z.enum(['cod', 'advance', 'full']),
+    stock: z.enum(['advance', 'full']),
     preorder: z.enum(['half', 'full']),
   }),
   customer: z.object({
@@ -329,18 +329,8 @@ export const submitOrder = createServerFn({ method: 'POST' })
       return { product, size: line.size, quantity: line.quantity };
     });
 
-    let firstPhotoUrl: string | undefined;
     const rawFirstImg = items[0]?.product.images?.find(img => Boolean(img && img.trim()));
-    if (rawFirstImg) {
-      if (rawFirstImg.startsWith('storage:')) {
-        const { data: signed } = await supabaseAdmin.storage
-          .from('product-photos')
-          .createSignedUrl(rawFirstImg.slice(8), 3600);
-        firstPhotoUrl = signed?.signedUrl || undefined;
-      } else if (/^https?:\/\//i.test(rawFirstImg)) {
-        firstPhotoUrl = rawFirstImg;
-      }
-    }
+    const firstPhotoUrl = rawFirstImg ? resolveStoragePhotoUrl(rawFirstImg) || undefined : undefined;
 
     const totals = calculateOrder(items, data.payments);
     const lines = items.map(i => ({
@@ -478,7 +468,11 @@ export const getAdminData = createServerFn({ method: 'GET' })
     if (!allowed) throw new Error('Доступ лише для адміністратора магазину');
 
     const [products, orders, settings] = await Promise.all([
-      context.supabase.from('products').select('*').order('created_at', { ascending: false }),
+      context.supabase
+        .from('products')
+        .select('*')
+        .order('sort_order', { ascending: false })
+        .order('created_at', { ascending: false }),
       context.supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(100),
       context.supabase.from('store_settings').select('*').eq('id', 'main').maybeSingle(),
     ]);
@@ -571,21 +565,19 @@ export const generateProductDescription = createServerFn({ method: 'POST' })
       });
     } else if (data.imageUrl) {
       try {
-        let resolvedUrl = data.imageUrl;
-        const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-        if (resolvedUrl.startsWith('storage:') && supabaseUrl) {
-          resolvedUrl = `${supabaseUrl}/storage/v1/object/public/product-photos/${resolvedUrl.slice(8)}`;
-        }
-        const imgResp = await fetch(resolvedUrl);
-        if (imgResp.ok) {
-          const buf = Buffer.from(await imgResp.arrayBuffer());
-          const mimeType = imgResp.headers.get('content-type') || 'image/jpeg';
-          parts.push({
-            inlineData: {
-              mimeType,
-              data: buf.toString('base64'),
-            },
-          });
+        const resolvedUrl = resolveStoragePhotoUrl(data.imageUrl);
+        if (resolvedUrl) {
+          const imgResp = await fetch(resolvedUrl);
+          if (imgResp.ok) {
+            const buf = Buffer.from(await imgResp.arrayBuffer());
+            const mimeType = imgResp.headers.get('content-type') || 'image/jpeg';
+            parts.push({
+              inlineData: {
+                mimeType,
+                data: buf.toString('base64'),
+              },
+            });
+          }
         }
       } catch {
         // Якщо фото недоступне, генеруємо за назвою та категорією
